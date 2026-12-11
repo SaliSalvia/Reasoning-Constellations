@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<!--
+  Reasoning Constellations: interactive viewer (reference implementation of the constellation grammar)
+  Companion to: S. Farzaneh, "Reasoning Constellations: A Visual Grammar and Eight Reference Archetypes
+  for the Structure of Exposed AI Reasoning". Version 1.0. License: code under the MIT License (notice below); text and graphics CC BY 4.0.
+  Self-contained: one file, no libraries, no network requests, works offline. Rendering: Canvas 2D.
+  The eight archetypes are schematic, seeded procedural generators: they reproduce the topology of each
+  archetype, not data from any model. A trace graph can be supplied as JSON (see the panel).
+
+  MIT License. Copyright (c) 2026 Salar Farzaneh.
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+  copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reasoning Constellations: interactive viewer</title>
+<meta name="description" content="Self-contained interactive viewer for the Reasoning Constellations visual grammar: eight archetypes, color-vision-deficiency and grayscale views, and a JSON trace renderer.">
+<style>
+:root{--bg:#0A0E1A;--panel:#111729;--line:#232c47;--fg:#E8EAF0;--mut:#A9B1C3;--acc:#F2B84B;--ctl:#1a2340;--ctl2:#243059}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Liberation Sans",Arial,sans-serif}
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 14px;border-bottom:1px solid var(--line);padding-top:max(10px,env(safe-area-inset-top))}
+h1{font-size:15px;margin:0;font-weight:650}
+.sub{color:var(--mut);font-size:12px;margin-top:2px}
+.main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 350px;min-height:0}
+.stage{position:relative;min-height:60vh}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.cap{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(10,14,26,.72);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;color:var(--mut);pointer-events:none}
+.panel{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:12px 12px max(16px,env(safe-area-inset-bottom))}
+fieldset{border:0;margin:0 0 14px;padding:0}
+legend{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:6px;padding:0}
+.archs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button,select,input[type=number],textarea{font:inherit;color:var(--fg);background:var(--ctl);border:1px solid var(--line);border-radius:8px}
+button{min-height:40px;padding:6px 10px;cursor:pointer;text-align:left}
+button:hover{background:var(--ctl2)}
+button[aria-pressed=true]{outline:2px solid var(--acc);background:var(--ctl2)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.row label{display:flex;gap:6px;align-items:center;min-height:32px}
+select{min-height:38px;padding:4px 8px}
+input[type=number]{width:84px;min-height:38px;padding:4px 8px}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.btns button{text-align:center;flex:1 1 auto}
+textarea{width:100%;min-height:150px;padding:8px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+details{margin:0 0 12px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#0e1424}
+summary{cursor:pointer;min-height:30px;display:flex;align-items:center;font-weight:600}
+details svg{max-width:100%;height:auto;margin-top:6px;border-radius:6px}
+#msg{min-height:20px;font-size:12.5px;margin:6px 0 0;color:var(--mut)}
+#msg.err{color:#ff9a8a}
+.note{font-size:12px;color:var(--mut)}
+code{font:12px ui-monospace,Menlo,Consolas,monospace;background:#0e1424;padding:1px 4px;border-radius:4px}
+@media (max-width:820px){.main{grid-template-columns:1fr}.stage{min-height:64vh}.panel{border-left:0;border-top:1px solid var(--line)}}
+@media (min-width:821px){body{height:100vh;height:100dvh}.panel{max-height:calc(100vh - 56px)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Reasoning Constellations: interactive viewer</h1>
+  <div class="sub">Reference implementation of the constellation grammar. Schematic and procedural: not data from any model.</div>
+</header>
+<noscript><p style="padding:12px">This viewer needs JavaScript (no network access is used).</p></noscript>
+<div class="main">
+  <div class="stage">
+    <canvas id="stage" tabindex="0" role="img" aria-label="Interactive 3D constellation"></canvas>
+    <div class="cap" id="cap" aria-live="polite"></div>
+  </div>
+  <aside class="panel" aria-label="Controls">
+    <fieldset>
+      <legend>Archetype</legend>
+      <div class="archs" id="archs"></div>
+      <div class="row">
+        <label>Seed <input type="number" id="seed" min="1" max="999999" step="1" value="11"></label>
+        <button type="button" id="rand" style="flex:0 0 auto">Random seed</button>
+      </div>
+      <p class="note">The same seed always gives the same constellation.</p>
+    </fieldset>
+    <fieldset>
+      <legend>View</legend>
+      <div class="row">
+        <label>Color view
+          <select id="mode">
+            <option value="normal">Normal</option>
+            <option value="protan">Protanopia (simulated)</option>
+            <option value="deutan">Deuteranopia (simulated)</option>
+            <option value="tritan">Tritanopia (simulated)</option>
+            <option value="gray">Grayscale</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="auto"> Auto-rotate</label>
+        <label><input type="checkbox" id="enc" checked> Brightness + size = confidence</label>
+        <label><input type="checkbox" id="ghosts" checked> Show discarded branches</label>
+      </div>
+      <div class="btns">
+        <button type="button" id="zout" aria-label="Zoom out">&minus;</button>
+        <button type="button" id="zin" aria-label="Zoom in">+</button>
+        <button type="button" id="reset">Reset view</button>
+        <button type="button" id="png">Save PNG</button>
+      </div>
+      <p class="note">Drag to rotate, wheel or pinch to zoom. Keys on the canvas: arrows rotate, + / &minus; zoom, 1 to 8 archetype, space auto-rotate, R reset.</p>
+    </fieldset>
+    <details>
+      <summary>Encodings (legend)</summary>
+      <svg xmlns="http://www.w3.org/2000/svg" width="379.0" height="252.0" viewBox="0 0 379.0 252.0" role="img" aria-label="Legend of the visual encodings: node, filament, brightness and size, ghost branch, return arc, wireframe probe, stacked planes, topology and hue" xmlns:c2pa="http://c2pa.org/manifest">
+<title>Constellation grammar: visual encodings</title>
+<rect x="0.00" y="0.00" width="379.00" height="252.00" rx="5" ry="5" style="fill:#0a0e1a;stroke:#2a3250;stroke-width:0.6"/>
+<text x="12.00" y="15.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:8.2px;fill:#e8eaf0">Constellation grammar: visual encodings</text>
+<line x1="12.00" y1="86.00" x2="367.00" y2="86.00" style="fill:none;stroke:#1b2238;stroke-width:0.5"/>
+<line x1="12.00" y1="142.00" x2="367.00" y2="142.00" style="fill:none;stroke:#1b2238;stroke-width:0.5"/>
+<line x1="12.00" y1="198.00" x2="367.00" y2="198.00" style="fill:none;stroke:#1b2238;stroke-width:0.5"/>
+<line x1="191.50" y1="30.00" x2="191.50" y2="244.00" style="fill:none;stroke:#1b2238;stroke-width:0.5"/>
+<circle cx="42.00" cy="56.00" r="18.90" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="16.80" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="14.70" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="12.60" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="10.50" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="8.75" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="42.00" cy="56.00" r="7.00" style="fill:#f2b84b;stroke:none"/>
+<circle cx="40.74" cy="54.74" r="3.50" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<text x="86.00" y="51.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Node</text>
+<text x="86.00" y="60.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">reasoning step</text>
+<line x1="209.00" y1="56.00" x2="253.00" y2="56.00" style="fill:none;stroke:#f2b84b;stroke-width:1.3;stroke-opacity:0.850"/>
+<circle cx="209.00" cy="56.00" r="12.42" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="11.04" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="9.66" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="8.28" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="6.90" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="5.75" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="209.00" cy="56.00" r="4.60" style="fill:#f2b84b;stroke:none"/>
+<circle cx="208.17" cy="55.17" r="2.30" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="12.42" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="11.04" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="9.66" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="8.28" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="6.90" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="5.75" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="253.00" cy="56.00" r="4.60" style="fill:#f2b84b;stroke:none"/>
+<circle cx="252.17" cy="55.17" r="2.30" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<text x="271.00" y="51.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Filament</text>
+<text x="271.00" y="60.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">inferential dependency</text>
+<line x1="22.00" y1="112.00" x2="74.00" y2="112.00" style="fill:none;stroke:#f2b84b;stroke-width:0.9;stroke-opacity:0.600"/>
+<circle cx="22.00" cy="112.00" r="8.10" style="fill:#f2b84b;fill-opacity:0.012;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="7.20" style="fill:#f2b84b;fill-opacity:0.016;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="6.30" style="fill:#f2b84b;fill-opacity:0.022;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="5.40" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="4.50" style="fill:#f2b84b;fill-opacity:0.044;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="3.75" style="fill:#f2b84b;fill-opacity:0.064;stroke:none"/>
+<circle cx="22.00" cy="112.00" r="3.00" style="fill:#f2b84b;fill-opacity:0.400;stroke:none"/>
+<circle cx="21.46" cy="111.46" r="1.50" style="fill:#ffffff;fill-opacity:0.220;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="12.42" style="fill:#f2b84b;fill-opacity:0.021;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="11.04" style="fill:#f2b84b;fill-opacity:0.028;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="9.66" style="fill:#f2b84b;fill-opacity:0.038;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="8.28" style="fill:#f2b84b;fill-opacity:0.052;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="6.90" style="fill:#f2b84b;fill-opacity:0.077;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="5.75" style="fill:#f2b84b;fill-opacity:0.112;stroke:none"/>
+<circle cx="45.00" cy="112.00" r="4.60" style="fill:#f2b84b;fill-opacity:0.700;stroke:none"/>
+<circle cx="44.17" cy="111.17" r="2.30" style="fill:#ffffff;fill-opacity:0.385;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="17.28" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="15.36" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="13.44" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="11.52" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="9.60" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="8.00" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="70.00" cy="112.00" r="6.40" style="fill:#f2b84b;stroke:none"/>
+<circle cx="68.85" cy="110.85" r="3.20" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<text x="96.00" y="104.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Brightness + size</text>
+<text x="96.00" y="113.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">confidence, centrality</text>
+<text x="96.00" y="121.60" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">two redundant channels</text>
+<circle cx="207.00" cy="114.00" r="11.88" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="10.56" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="9.24" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="7.92" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="6.60" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="5.50" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="207.00" cy="114.00" r="4.40" style="fill:#f2b84b;stroke:none"/>
+<circle cx="206.21" cy="113.21" r="2.20" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<line x1="207.00" y1="114.00" x2="237.00" y2="103.00" style="fill:none;stroke:#f2b84b;stroke-width:1.5;stroke-opacity:0.950"/>
+<circle cx="237.00" cy="103.00" r="11.88" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="10.56" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="9.24" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="7.92" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="6.60" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="5.50" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="237.00" cy="103.00" r="4.40" style="fill:#f2b84b;stroke:none"/>
+<circle cx="236.21" cy="102.21" r="2.20" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<line x1="207.00" y1="114.00" x2="227.00" y2="122.00" style="fill:none;stroke:#f2b84b;stroke-width:1.0;stroke-opacity:0.450;stroke-dasharray:2.4 2"/>
+<line x1="227.00" y1="122.00" x2="245.00" y2="125.00" style="fill:none;stroke:#f2b84b;stroke-width:1.0;stroke-opacity:0.280;stroke-dasharray:2.4 2"/>
+<line x1="245.00" y1="125.00" x2="259.00" y2="125.50" style="fill:none;stroke:#f2b84b;stroke-width:1.0;stroke-opacity:0.150;stroke-dasharray:2.4 2"/>
+<circle cx="261.00" cy="125.50" r="2.20" style="fill:#f2b84b;fill-opacity:0.180;stroke:none"/>
+<text x="271.00" y="107.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Ghost branch</text>
+<text x="271.00" y="116.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">discarded hypothesis</text>
+<line x1="22.00" y1="174.00" x2="70.00" y2="174.00" style="fill:none;stroke:#f2b84b;stroke-width:1.1;stroke-opacity:0.700"/>
+<path d="M 70.00 174.00 C 74.00 149.00 18.00 149.00 22.00 170.00" style="fill:none;stroke:#f2b84b;stroke-width:1.2;stroke-opacity:0.950"/>
+<polygon points="22.00,170.00 18.60,163.00 25.40,163.50" style="fill:#f2b84b;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="10.80" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="9.60" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="8.40" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="7.20" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="6.00" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="5.00" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="22.00" cy="174.00" r="4.00" style="fill:#f2b84b;stroke:none"/>
+<circle cx="21.28" cy="173.28" r="2.00" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="10.80" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="9.60" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="8.40" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="7.20" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="6.00" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="5.00" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="46.00" cy="174.00" r="4.00" style="fill:#f2b84b;stroke:none"/>
+<circle cx="45.28" cy="173.28" r="2.00" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="10.80" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="9.60" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="8.40" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="7.20" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="6.00" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="5.00" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="70.00" cy="174.00" r="4.00" style="fill:#f2b84b;stroke:none"/>
+<circle cx="69.28" cy="173.28" r="2.00" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<text x="86.00" y="163.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Return arc</text>
+<text x="86.00" y="172.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">self-correction</text>
+<line x1="209.00" y1="168.00" x2="241.00" y2="168.00" style="fill:none;stroke:#f2b84b;stroke-width:1.2;stroke-opacity:0.850"/>
+<circle cx="209.00" cy="168.00" r="14.58" style="fill:#f2b84b;fill-opacity:0.030;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="12.96" style="fill:#f2b84b;fill-opacity:0.040;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="11.34" style="fill:#f2b84b;fill-opacity:0.055;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="9.72" style="fill:#f2b84b;fill-opacity:0.075;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="8.10" style="fill:#f2b84b;fill-opacity:0.110;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="6.75" style="fill:#f2b84b;fill-opacity:0.160;stroke:none"/>
+<circle cx="209.00" cy="168.00" r="5.40" style="fill:#f2b84b;stroke:none"/>
+<circle cx="208.03" cy="167.03" r="2.70" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<line x1="243.00" y1="173.00" x2="256.00" y2="173.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="256.00" y1="173.00" x2="256.00" y2="160.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="256.00" y1="160.00" x2="243.00" y2="160.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="243.00" y1="160.00" x2="243.00" y2="173.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="248.00" y1="168.00" x2="261.00" y2="168.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="261.00" y1="168.00" x2="261.00" y2="155.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="261.00" y1="155.00" x2="248.00" y2="155.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="248.00" y1="155.00" x2="248.00" y2="168.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="243.00" y1="173.00" x2="248.00" y2="168.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="256.00" y1="173.00" x2="261.00" y2="168.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="256.00" y1="160.00" x2="261.00" y2="155.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<line x1="243.00" y1="160.00" x2="248.00" y2="155.00" style="fill:none;stroke:#cc79a7;stroke-width:0.9;stroke-opacity:0.950"/>
+<text x="271.00" y="163.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Wireframe probe</text>
+<text x="271.00" y="172.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">external tool, retrieval</text>
+<polygon points="18.00,218.00 46.00,210.00 74.00,218.00 46.00,226.00" style="fill:#7a7cff;fill-opacity:0.300;stroke:#7a7cff;stroke-width:0.8;stroke-opacity:0.900"/>
+<polygon points="18.00,242.00 46.00,234.00 74.00,242.00 46.00,250.00" style="fill:#7a7cff;fill-opacity:0.200;stroke:#7a7cff;stroke-width:0.8;stroke-opacity:0.900"/>
+<line x1="46.00" y1="212.00" x2="46.00" y2="242.00" style="fill:none;stroke:#7a7cff;stroke-width:0.9;stroke-opacity:0.800"/>
+<circle cx="46.00" cy="212.00" r="12.96" style="fill:#b7b9ff;fill-opacity:0.030;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="11.52" style="fill:#b7b9ff;fill-opacity:0.040;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="10.08" style="fill:#b7b9ff;fill-opacity:0.055;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="8.64" style="fill:#b7b9ff;fill-opacity:0.075;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="7.20" style="fill:#b7b9ff;fill-opacity:0.110;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="6.00" style="fill:#b7b9ff;fill-opacity:0.160;stroke:none"/>
+<circle cx="46.00" cy="212.00" r="4.80" style="fill:#b7b9ff;stroke:none"/>
+<circle cx="45.14" cy="211.14" r="2.40" style="fill:#ffffff;fill-opacity:0.550;stroke:none"/>
+<circle cx="46.00" cy="242.00" r="2.60" style="fill:#7a7cff;fill-opacity:0.600;stroke:none"/>
+<circle cx="45.53" cy="241.53" r="1.30" style="fill:#ffffff;fill-opacity:0.330;stroke:none"/>
+<text x="86.00" y="216.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Stacked planes</text>
+<text x="86.00" y="225.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">abstraction level</text>
+<text x="86.00" y="233.60" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">(higher = more abstract)</text>
+<circle cx="206.00" cy="214.00" r="5.60" style="fill:#e69f00;stroke:none"/>
+<text x="206.00" y="216.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">1</text>
+<circle cx="223.00" cy="214.00" r="5.60" style="fill:#56b4e9;stroke:none"/>
+<text x="223.00" y="216.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">2</text>
+<circle cx="240.00" cy="214.00" r="5.60" style="fill:#009e73;stroke:none"/>
+<text x="240.00" y="216.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">3</text>
+<circle cx="257.00" cy="214.00" r="5.60" style="fill:#d55e00;stroke:none"/>
+<text x="257.00" y="216.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">4</text>
+<circle cx="206.00" cy="233.00" r="5.60" style="fill:#cc79a7;stroke:none"/>
+<text x="206.00" y="235.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">5</text>
+<circle cx="223.00" cy="233.00" r="5.60" style="fill:#7a7cff;stroke:none"/>
+<text x="223.00" y="235.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">6</text>
+<circle cx="240.00" cy="233.00" r="5.60" style="fill:#f2f2f2;stroke:none"/>
+<text x="240.00" y="235.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">7</text>
+<circle cx="257.00" cy="233.00" r="5.60" style="fill:#f0e442;stroke:none"/>
+<text x="257.00" y="235.20" text-anchor="middle" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:6.4px;fill:#0a0e1a">8</text>
+<text x="277.00" y="216.00" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:bold;font-size:7.4px;fill:#e8eaf0">Topology + hue</text>
+<text x="277.00" y="225.20" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">topology = identity;</text>
+<text x="277.00" y="233.60" text-anchor="start" style="font-family:'Liberation Sans', Helvetica, Arial, sans-serif;font-weight:normal;font-size:6.7px;fill:#a9b1c3">hue = redundant cue</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpiZTcwMjBjOS00ZTM2LTQ5ZWQtODg0Yi04YTU0M2IzYWI0MGIAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaP4ehZMY7WD4E1W7k/1mQuAAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpmN2Q0ZDFmNC1jYjIyLTQ1ZjMtYTEzOS02MjQ3OTEzM2VhOTlscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNo8JKIdva73hnGnsh+nKfbUwAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg1/Z7Z8G5i+mWfeqNvVOed+y6R14cW4QxQAB6fDN0hsekZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaB9Mm7XNePSK9A/s3sUBAl8AAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIL4V/KqNqj9UlIQsPVq6vZTk4WmYah5DHXjWshgujiMfZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GU1IZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmJlNzAyMGM5LTRlMzYtNDllZC04ODRiLThhNTQzYjNhYjQwYi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjE4NTljOGQzLTJkY2YtNGVhNS05MmE3LTQzY2QzODAzOWRmOHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDX9ntnwbmL6ZZ96o29U5537LpHXhxbhDFAAHp8M3SGx6JjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggWt3K3bfdO7MoAyGVBM17oz4Xv5ziNAuCBaXMTKstgYuiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggRDKRnsMD9T1fxn/6BJCYpcrE2vJSUVEo6QC1LpG+EqN0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQA/YHaOMkNK/X7KXc+WI6qmRkl6SojFrw/Evu36aYvGBWUEEYYi0/nhscpUsrL6cIljbLCT7hSKxs33hXQvWM6o=</c2pa:manifest></metadata></svg>
+
+    </details>
+    <details>
+      <summary>Render your own trace (JSON)</summary>
+      <p class="note">Nodes: <code>id</code>, <code>confidence</code> (0 to 1), <code>kind</code> (<code>step</code>, <code>abandoned</code>, <code>tool</code>), optional <code>pos</code> [x,y,z]. Edges: <code>from</code>, <code>to</code>, <code>type</code> (<code>support</code>, <code>return</code>, <code>tool</code>), optional <code>strength</code> (0 to 1) and <code>curve</code>. Without <code>pos</code> on every node, a seeded 3D force layout is used. Maximum 400 nodes. Nothing leaves your browser.</p>
+      <textarea id="json" spellcheck="false" aria-label="Trace graph as JSON"></textarea>
+      <div class="row">
+        <label>Hue
+          <select id="hue"></select>
+        </label>
+      </div>
+      <div class="btns">
+        <button type="button" id="example">Load example</button>
+        <button type="button" id="render">Render</button>
+        <button type="button" id="export">Export current as JSON</button>
+      </div>
+      <p id="msg" role="status"></p>
+    </details>
+    <p class="note">&copy; 2026 Salar Farzaneh. Code: MIT. Text and graphics: CC BY 4.0. Companion to the manuscript &ldquo;Reasoning Constellations&rdquo;. The generators reproduce the topology of each archetype; the example trace is hand-made and illustrative. Color-vision views use the model of Machado, Oliveira and Fernandes (2009).</p>
+  </aside>
+</div>
+<script>
+/*CORE-START*/
+'use strict';
+const HUES = ['#E69F00','#56B4E9','#009E73','#D55E00','#CC79A7','#7A7CFF','#F2F2F2','#F0E442'];
+const HUE_NAMES = ['Amber','Sky blue','Emerald','Vermillion','Orchid','Indigo-violet','Pearl white','Lemon yellow'];
+const NAMES = ['Chain','Branch-and-prune','Parallel convergence','Self-reflection loop','Tool hub','Layered abstraction','Dialectic synthesis','Long-context web'];
+const DESCR = [
+  'One helical thread of 40 steps that brightens toward a terminal step.',
+  'A tree of alternatives: discarded branches fade out, one bright path reaches the top.',
+  'Five sub-clusters feed filaments into a central hub.',
+  'A ring of steps with return arcs to earlier steps and a central core.',
+  'A dense core linked to wireframe probes (external tools), each with a return link.',
+  'Four stacked planes, sparser and brighter upward.',
+  'Two opposed clusters bridged by a single synthesis node.',
+  'A wide, dense web with three bright guiding paths.'];
+const SEEDS = [11, 22, 33, 44, 55, 66, 77, 88];
+const VIEWS = [{ yaw: 0.5, pitch: 0.15 }, { yaw: 0.5, pitch: 0.12 }, { yaw: 0.4, pitch: 0.75 }, { yaw: 0.4, pitch: 0.55 },
+  { yaw: 0.6, pitch: 0.3 }, { yaw: 0.5, pitch: 0.38 }, { yaw: 0.3, pitch: 0.35 }, { yaw: 0.3, pitch: 0.95 }];
+const COOL = '#E9F1F5', WARM = '#F9F6EB';
+const CVD = {
+  protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+  tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]]};
+
+function rng(a) { return function () { var t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const V = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  len: a => Math.hypot(a[0], a[1], a[2]),
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+};
+const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+function inSphere(R, r) {
+  const th = 2 * Math.PI * R(), ph = Math.acos(2 * R() - 1), rr = r * Math.cbrt(R());
+  return [rr * Math.sin(ph) * Math.cos(th), rr * Math.cos(ph), rr * Math.sin(ph) * Math.sin(th)];
+}
+function bez(p0, c1, c2, p3, t) {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+  return [a * p0[0] + b * c1[0] + c * c2[0] + d * p3[0], a * p0[1] + b * c1[1] + c * c2[1] + d * p3[1], a * p0[2] + b * c1[2] + c * c2[2] + d * p3[2]];
+}
+
+function Scene() { this.nodes = []; this.edges = []; this.planes = []; this.grid = null; this._k = {}; }
+Scene.prototype.node = function (p, conf, kind, extra) {
+  this.nodes.push(Object.assign({ p: p, conf: conf, kind: kind || 'step' }, extra || {}));
+  return this.nodes.length - 1;
+};
+Scene.prototype.edge = function (a, b, cls, extra) {
+  if (a === b) return;
+  if (!(extra && extra.dup)) { const k = a < b ? a + '_' + b : b + '_' + a; if (this._k[k]) return; this._k[k] = 1; }
+  this.edges.push(Object.assign({ a: a, b: b, cls: cls || 'normal', type: 'support' }, extra || {}));
+};
+Scene.prototype.knn = function (idx, k, cls) {
+  idx.forEach(i => {
+    const ds = idx.filter(j => j !== i).map(j => [j, d2(this.nodes[i].p, this.nodes[j].p)]).sort((x, y) => x[1] - y[1]);
+    for (let m = 0; m < Math.min(k, ds.length); m++) this.edge(i, ds[m][0], cls);
+  });
+};
+Scene.prototype.finish = function () {
+  let R = 0;
+  this.nodes.forEach(n => { R = Math.max(R, V.len(n.p)); });
+  this.planes.forEach(pl => { R = Math.max(R, Math.hypot(pl.c[0] + pl.h, pl.c[1], pl.c[2] + pl.h)); });
+  this.R = Math.max(R, 0.5);
+  return this;
+};
+
+function genChain(R) {
+  const S = new Scene(), N = 40;
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), ang = t * 4.5 * 2 * Math.PI;
+    S.node([Math.cos(ang) * 0.62, -1.2 + 2.4 * t, Math.sin(ang) * 0.62], 0.18 + 0.72 * t, i === N - 1 ? 'apex' : 'step');
+    if (i > 0) S.edge(i - 1, i, 'normal');
+  }
+  S.nodes[N - 1].conf = 1;
+  for (let k = 0; k < 8; k++) S.node([(R() - 0.5) * 1.9, (R() - 0.5) * 2.6, (R() - 0.5) * 1.9], 0.05, 'ghost');
+  return S.finish();
+}
+function genTree(R) {
+  const S = new Scene(), L = 5, y0 = -1.3, dy = 0.52;
+  const root = S.node([0, y0, 0], 1, 'step');
+  let frontier = [{ i: root, sel: true }];
+  for (let lvl = 1; lvl <= L; lvl++) {
+    const next = [];
+    frontier.forEach(f => {
+      const par = S.nodes[f.i].p;
+      if (f.sel) {
+        const top = lvl === L;
+        const ci = S.node([Math.sin(lvl * 1.3) * 0.2, top ? 1.35 : y0 + dy * lvl, Math.cos(lvl * 1.1) * 0.2], top ? 1 : 0.9, top ? 'apex' : 'step', { size: 1.25 });
+        S.edge(f.i, ci, 'bright', { w: 1.3 });
+        next.push({ i: ci, sel: true });
+        for (let k = 0; k < 2; k++) {
+          const th = R() * 2 * Math.PI, h = 0.24 + 0.11 * lvl;
+          const gi = S.node([par[0] + Math.cos(th) * h, par[1] + dy * (0.75 + 0.5 * R()), par[2] + Math.sin(th) * h], Math.max(0.15, 0.65 - 0.09 * lvl), 'ghost');
+          S.edge(f.i, gi, 'ghost'); next.push({ i: gi, sel: false });
+        }
+      } else {
+        if (lvl >= 2 && R() < 0.38) return;
+        const kids = R() < 0.7 ? 2 : 1;
+        for (let k = 0; k < kids; k++) {
+          const th = R() * 2 * Math.PI, h = 0.2 + 0.09 * lvl;
+          const gi = S.node([par[0] + Math.cos(th) * h, par[1] + dy * (0.7 + 0.5 * R()), par[2] + Math.sin(th) * h], Math.max(0.12, 0.5 - 0.08 * lvl), 'ghost');
+          S.edge(f.i, gi, 'ghost'); next.push({ i: gi, sel: false });
+        }
+      }
+    });
+    frontier = next;
+  }
+  return S.finish();
+}
+function genParallel(R) {
+  const S = new Scene(), hub = [], clusters = [];
+  for (let i = 0; i < 60; i++) { const q = inSphere(R, 0.34); hub.push(S.node(q, 0.55 + 0.45 * (1 - V.len(q) / 0.34), 'step')); }
+  S.knn(hub, 3, 'normal');
+  const sizes = [70, 44, 60, 36, 54], rads = [0.46, 0.30, 0.38, 0.26, 0.42], ring = 1.4;
+  for (let c = 0; c < 5; c++) {
+    const ang = c / 5 * 2 * Math.PI + 0.35, cx = Math.cos(ang) * ring, cz = Math.sin(ang) * ring, cy = (R() - 0.5) * 0.3, idx = [];
+    for (let i = 0; i < sizes[c]; i++) { const q = inSphere(R, rads[c]); idx.push(S.node([cx + q[0], cy + q[1], cz + q[2]], 0.12 + 0.45 * R(), 'step', { size: 0.8 })); }
+    S.knn(idx, 3, 'faint');
+    const near = idx.slice().sort((a, b) => V.len(S.nodes[a].p) - V.len(S.nodes[b].p)).slice(0, 3 + (R() < 0.5 ? 1 : 0));
+    near.forEach(i => { S.nodes[i].conf = 0.85 + 0.15 * R(); S.edge(i, hub[Math.floor(R() * hub.length)], 'bright', { w: 1.2 }); });
+    clusters.push(idx);
+  }
+  for (let c = 0; c < 5; c++) for (let k = 0; k < 4; k++) S.edge(clusters[c][Math.floor(R() * clusters[c].length)], clusters[(c + 1) % 5][Math.floor(R() * clusters[(c + 1) % 5].length)], 'faint');
+  return S.finish();
+}
+function genLoop(R) {
+  const S = new Scene(), N = 30, rr = 1.15;
+  for (let i = 0; i < N; i++) { const a = -2 * Math.PI * i / N; S.node([Math.cos(a) * rr, 0.1 * Math.sin(3 * a), Math.sin(a) * rr], 0.4 + 0.5 * R(), 'step'); }
+  for (let i = 0; i < N; i++) S.edge(i, (i + 1) % N, 'normal', { w: 1.1 });
+  const core = S.node([0, 0.05, 0], 1, 'apex');
+  for (let m = 0; m < 14; m++) {
+    const i = 8 + Math.floor(R() * (N - 8)), j = Math.floor(R() * (i - 5));
+    const pa = S.nodes[i].p, pb = S.nodes[j].p, lift = 0.8 + 0.6 * R();
+    S.edge(i, j, 'bright', { w: 0.9, type: 'return', arc: { c1: [pa[0] * 0.55, lift, pa[2] * 0.55], c2: [pb[0] * 0.55, lift, pb[2] * 0.55] } });
+  }
+  for (let m = 0; m < 10; m++) {
+    const i = Math.floor(R() * N), pa = S.nodes[i].p;
+    S.edge(i, core, 'normal', { type: 'return', arc: { c1: [pa[0] * 0.8, 0.9 + 0.5 * R(), pa[2] * 0.8], c2: [pa[0] * 0.2, 0.9 + 0.5 * R(), pa[2] * 0.2] } });
+  }
+  return S.finish();
+}
+function genToolHub(R) {
+  const S = new Scene(), core = [];
+  for (let i = 0; i < 90; i++) core.push(S.node(inSphere(R, 0.62), 0.3 + 0.6 * R(), 'step', { size: 0.85 }));
+  S.knn(core, 3, 'normal');
+  const P = 9, ga = Math.PI * (3 - Math.sqrt(5));
+  for (let k = 0; k < P; k++) {
+    const y = 1 - 2 * (k + 0.5) / P, rad = Math.sqrt(1 - y * y), th = k * ga, dir = [Math.cos(th) * rad, y, Math.sin(th) * rad];
+    const pp = V.mul(dir, 1.65), pi = S.node(pp, 0.7, 'probe', { shape: k % 2 ? 'octa' : 'cube' });
+    let best = -1, bd = -1e9;
+    core.forEach(i => { const d = V.dot(S.nodes[i].p, dir); if (d > bd) { bd = d; best = i; } });
+    S.edge(best, pi, 'bright', { w: 1.5, type: 'tool' });
+    const t = V.norm(V.cross(dir, Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    S.edge(best, pi, 'faint', { w: 0.9, type: 'return', dup: true, arc: { c1: V.add(V.mul(dir, 1.3), V.mul(t, 0.35)), c2: V.add(V.mul(dir, 0.95), V.mul(t, 0.3)) } });
+  }
+  return S.finish();
+}
+function genLayers(R) {
+  const S = new Scene(), ys = [-0.9, -0.3, 0.3, 0.9], dims = [8, 5, 3, 1], layers = [], span = 0.95;
+  ys.forEach((y, L) => {
+    const n = dims[L], idx = [];
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      const x = (n === 1 ? 0 : -span + 2 * span * a / (n - 1)) + (n === 1 ? 0 : (R() - 0.5) * 0.07);
+      const z = (n === 1 ? 0 : -span + 2 * span * b / (n - 1)) + (n === 1 ? 0 : (R() - 0.5) * 0.07);
+      idx.push(S.node([x, y, z], L === 3 ? 1 : 0.12 + 0.2 * L + 0.3 * R(), L === 3 ? 'apex' : 'step', { size: L === 0 ? 0.7 : 1 }));
+    }
+    layers.push(idx);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      const i = idx[a * n + b];
+      if (a + 1 < n) S.edge(i, idx[(a + 1) * n + b], 'faint');
+      if (b + 1 < n) S.edge(i, idx[a * n + b + 1], 'faint');
+    }
+    S.planes.push({ c: [0, y, 0], h: 1.1 });
+  });
+  for (let L = 1; L < 4; L++) layers[L].forEach(i => {
+    const near = layers[L - 1].slice().sort((p, q) => d2(S.nodes[p].p, S.nodes[i].p) - d2(S.nodes[q].p, S.nodes[i].p)).slice(0, L === 3 ? 9 : L === 2 ? 6 : 5);
+    near.forEach(j => S.edge(i, j, L === 3 ? 'bright' : L === 2 ? 'normal' : 'faint'));
+  });
+  return S.finish();
+}
+function genDialectic(R) {
+  const S = new Scene(), left = [], right = [];
+  function cluster(cx, rx, ry, rz, list, tint, N) {
+    for (let i = 0; i < N; i++) { const q = inSphere(R, 1); list.push(S.node([cx + q[0] * rx, q[1] * ry, q[2] * rz], 0.15 + 0.6 * R() * R() + 0.2 * R(), 'step', { tint: tint, size: 0.55 + 0.4 * R() })); }
+    S.knn(list, 3, 'faint');
+    const hubs = list.slice().sort(() => R() - 0.5).slice(0, 8);
+    hubs.forEach(h => {
+      S.nodes[h].conf = 0.7 + 0.25 * R(); S.nodes[h].size = 1.2;
+      list.slice().sort((a, b) => d2(S.nodes[h].p, S.nodes[a].p) - d2(S.nodes[h].p, S.nodes[b].p)).slice(1, 5).forEach(j => S.edge(h, j, 'normal'));
+    });
+  }
+  cluster(-1.15, 0.55, 0.85, 0.5, left, COOL, 70);
+  cluster(1.15, 0.5, 0.9, 0.55, right, WARM, 70);
+  const mid = S.node([0, 0, 0], 1, 'apex', { tint: '#FFFFFF' });
+  for (let m = 0; m < 46; m++) {
+    const a = left[Math.floor(R() * left.length)], b = right[Math.floor(R() * right.length)], pa = S.nodes[a].p, pb = S.nodes[b].p;
+    S.edge(a, b, 'faint', { w: 0.8, arc: { c1: [-0.32, pa[1] * 0.3, pa[2] * 0.3], c2: [0.32, pb[1] * 0.3, pb[2] * 0.3] } });
+  }
+  for (let m = 0; m < 5; m++) {
+    const a = left[Math.floor(R() * left.length)], b = right[Math.floor(R() * right.length)], pa = S.nodes[a].p, pb = S.nodes[b].p;
+    S.edge(a, mid, 'bright', { w: 1.1, arc: { c1: [pa[0] * 0.6, pa[1] * 0.5, pa[2] * 0.5], c2: [pa[0] * 0.2, pa[1] * 0.2, pa[2] * 0.2] } });
+    S.edge(b, mid, 'bright', { w: 1.1, arc: { c1: [pb[0] * 0.6, pb[1] * 0.5, pb[2] * 0.5], c2: [pb[0] * 0.2, pb[1] * 0.2, pb[2] * 0.2] } });
+  }
+  S.grid = { y: -0.7, half: 1.9, n: 22 };
+  return S.finish();
+}
+function genWeb(R) {
+  const S = new Scene(), arms = 3, per = 200, all = [];
+  const center = (a, t) => { const r = 0.1 + 1.95 * Math.pow(t, 0.9); return { r: r, th: a * 2 * Math.PI / arms + 2.3 * Math.log(r / 0.1) }; };
+  for (let a = 0; a < arms; a++) for (let i = 0; i < per; i++) {
+    const t = i / (per - 1), c = center(a, t), w = (R() - 0.5) * 2 * (0.1 + 0.5 * t), rr = c.r + (R() - 0.5) * 0.1, th = c.th + w;
+    all.push(S.node([Math.cos(th) * rr, (R() - 0.5) * 0.08, Math.sin(th) * rr], 0.18 + 0.3 * R(), 'step', { size: 0.42 }));
+  }
+  S.knn(all, 2, 'faint');
+  for (let k = 0; k < 90; k++) {
+    const i = all[Math.floor(R() * all.length)], j = all[Math.floor(R() * all.length)];
+    if (d2(S.nodes[i].p, S.nodes[j].p) > 1.96) S.edge(i, j, 'whisper');
+  }
+  for (let a = 0; a < arms; a++) {
+    const path = [];
+    for (let k = 0; k <= 34; k++) {
+      const t = 1 - k / 34, c = center(a, t), th = c.th + (R() - 0.5) * 0.06;
+      path.push(S.node([Math.cos(th) * c.r, 0.02, Math.sin(th) * c.r], 1, 'step', { size: 1.1 }));
+    }
+    for (let k = 0; k < path.length - 1; k++) S.edge(path[k], path[k + 1], 'bright', { w: 1.4 });
+  }
+  return S.finish();
+}
+const GEN = [genChain, genTree, genParallel, genLoop, genToolHub, genLayers, genDialectic, genWeb];
+function buildArchetype(i, seed) {
+  const S = GEN[i](rng(seed >>> 0));
+  S.name = NAMES[i]; S.desc = DESCR[i]; S.hue = i; S.view = VIEWS[i];
+  return S;
+}
+
+/* ---- trace graphs (JSON) ---- */
+function hashSeed(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h || 1; }
+function forceLayout(nodes, edges, R) {
+  const n = nodes.length, k = 0.9;
+  const pos = nodes.map(() => inSphere(R, 1));
+  let T = 0.35;
+  for (let it = 0; it < 260; it++) {
+    const disp = pos.map(() => [0, 0, 0]);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const d = V.sub(pos[i], pos[j]), dist = Math.max(V.len(d), 0.01), f = k * k / dist, u = V.mul(d, f / dist);
+      disp[i] = V.add(disp[i], u); disp[j] = V.sub(disp[j], u);
+    }
+    edges.forEach(e => {
+      const d = V.sub(pos[e.a], pos[e.b]), dist = Math.max(V.len(d), 0.01), f = dist * dist / k * 0.9, u = V.mul(d, f / dist);
+      disp[e.a] = V.sub(disp[e.a], u); disp[e.b] = V.add(disp[e.b], u);
+    });
+    for (let i = 0; i < n; i++) {
+      const g = V.sub(disp[i], V.mul(pos[i], 0.08)), l = V.len(g) || 1;
+      pos[i] = V.add(pos[i], V.mul(g, Math.min(l, T) / l));
+    }
+    T *= 0.985;
+  }
+  const c = pos.reduce((a, p) => V.add(a, p), [0, 0, 0]).map(v => v / n);
+  const cen = pos.map(p => V.sub(p, c));
+  const mx = Math.max(0.001, ...cen.map(V.len));
+  return cen.map(p => V.mul(p, 1.45 / mx));
+}
+function parseTrace(text) {
+  let spec;
+  try { spec = JSON.parse(text); } catch (e) { throw new Error('Invalid JSON: ' + e.message); }
+  if (!spec || !Array.isArray(spec.nodes) || spec.nodes.length === 0) throw new Error('"nodes" must be a non-empty array.');
+  if (spec.nodes.length > 400) throw new Error('At most 400 nodes are supported.');
+  return spec;
+}
+function traceScene(text, seed) {
+  const spec = parseTrace(text), S = new Scene(), idmap = {};
+  let allPos = true;
+  spec.nodes.forEach((n, i) => {
+    if (n === null || typeof n !== 'object' || typeof n.id === 'undefined') throw new Error('Node ' + (i + 1) + ' has no "id".');
+    const id = String(n.id);
+    if (Object.prototype.hasOwnProperty.call(idmap, id)) throw new Error('Duplicate node id: ' + id);
+    const kind = n.kind || 'step';
+    if (['step', 'abandoned', 'tool'].indexOf(kind) < 0) throw new Error('Unknown kind "' + kind + '" for node ' + id + ' (use step, abandoned, or tool).');
+    const conf = typeof n.confidence === 'number' ? Math.max(0, Math.min(1, n.confidence)) : 0.6;
+    const hasPos = Array.isArray(n.pos) && n.pos.length === 3 && n.pos.every(v => isFinite(Number(v)));
+    if (!hasPos) allPos = false;
+    idmap[id] = S.node(hasPos ? n.pos.map(Number) : [0, 0, 0], conf, kind === 'abandoned' ? 'ghost' : kind === 'tool' ? 'probe' : 'step',
+      { id: id, shape: i % 2 ? 'octa' : 'cube' });
+  });
+  (Array.isArray(spec.edges) ? spec.edges : []).forEach((e, i) => {
+    if (e === null || typeof e !== 'object') throw new Error('Edge ' + (i + 1) + ' is not an object.');
+    const f = String(e.from), t = String(e.to);
+    if (!(f in idmap) || !(t in idmap)) throw new Error('Edge ' + (i + 1) + ' refers to an unknown node (' + f + ' to ' + t + ').');
+    const type = e.type || 'support';
+    if (['support', 'return', 'tool'].indexOf(type) < 0) throw new Error('Unknown edge type "' + type + '" (use support, return, or tool).');
+    const st = typeof e.strength === 'number' ? Math.max(0, Math.min(1, e.strength)) : 0.5;
+    const a = idmap[f], b = idmap[t];
+    let cls = st >= 0.75 ? 'bright' : st >= 0.4 ? 'normal' : 'faint';
+    if (S.nodes[a].kind === 'ghost' || S.nodes[b].kind === 'ghost') cls = 'ghost';
+    S.edge(a, b, cls, { type: type, w: 0.8 + 0.6 * st, dup: true, curve: e.curve });
+  });
+  if (!allPos) {
+    const P = forceLayout(S.nodes, S.edges, rng(seed >>> 0));
+    S.nodes.forEach((n, i) => { n.p = P[i]; });
+  }
+  S.edges.forEach(e => {
+    const A = S.nodes[e.a].p, B = S.nodes[e.b].p;
+    if (Array.isArray(e.curve) && e.curve.length === 2 && e.curve.every(c => Array.isArray(c) && c.length === 3)) {
+      e.arc = { c1: e.curve[0].map(Number), c2: e.curve[1].map(Number) };
+    } else if (e.type === 'return') {
+      const dir = V.sub(B, A), mid = V.lerp(A, B, 0.5), l = V.len(dir) || 1;
+      const side = V.norm(V.cross(dir, Math.abs(dir[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0])), off = 0.25 + 0.2 * l;
+      e.arc = { c1: V.add(V.lerp(A, mid, 0.5), V.add(V.mul(side, off), [0, 0.25 * l, 0])), c2: V.add(V.lerp(B, mid, 0.5), V.add(V.mul(side, off), [0, 0.25 * l, 0])) };
+    }
+  });
+  S.finish();
+  S.name = spec.title ? String(spec.title) : 'Custom trace';
+  S.desc = allPos ? 'Positions from the JSON.' : 'Seeded 3D force layout.';
+  return S;
+}
+function exportTrace(S) {
+  const r3 = v => Math.round(v * 1000) / 1000, SM = { bright: 0.9, normal: 0.5, faint: 0.2, ghost: 0.15, whisper: 0.1 };
+  const nodes = S.nodes.map((n, i) => ({
+    id: n.id !== undefined ? n.id : 'n' + i, confidence: r3(n.conf),
+    kind: n.kind === 'ghost' ? 'abandoned' : n.kind === 'probe' ? 'tool' : 'step', pos: n.p.map(r3)
+  }));
+  const edges = S.edges.map(e => {
+    const o = { from: nodes[e.a].id, to: nodes[e.b].id, type: e.type || 'support', strength: SM[e.cls] };
+    if (e.arc) o.curve = [e.arc.c1.map(r3), e.arc.c2.map(r3)];
+    return o;
+  });
+  return { title: S.name || 'Constellation', nodes: nodes, edges: edges };
+}
+function fmtTrace(t) {
+  const L = a => a.map(o => '    ' + JSON.stringify(o)).join(',\n');
+  return '{\n  "title": ' + JSON.stringify(t.title) + ',\n  "nodes": [\n' + L(t.nodes) + '\n  ],\n  "edges": [\n' + L(t.edges) + '\n  ]\n}';
+}
+const EXAMPLE = {
+  title: 'Illustrative trace (hand-made, not model output)',
+  nodes: [{ id: 'q', confidence: 1 }, { id: 's1', confidence: 0.8 }, { id: 's2', confidence: 0.7 }, { id: 'h1', confidence: 0.35, kind: 'abandoned' },
+    { id: 'h2', confidence: 0.3, kind: 'abandoned' }, { id: 's3', confidence: 0.75 }, { id: 't1', kind: 'tool' }, { id: 's4', confidence: 0.85 },
+    { id: 'chk', confidence: 0.6 }, { id: 's5', confidence: 0.9 }, { id: 'ans', confidence: 1 }],
+  edges: [{ from: 'q', to: 's1' }, { from: 's1', to: 's2' }, { from: 's1', to: 'h1', strength: 0.2 }, { from: 'h1', to: 'h2', strength: 0.2 },
+    { from: 's2', to: 's3', strength: 0.8 }, { from: 's3', to: 't1', type: 'tool', strength: 0.9 }, { from: 't1', to: 's4', type: 'return' },
+    { from: 's3', to: 's4', strength: 0.8 }, { from: 's4', to: 'chk' }, { from: 'chk', to: 's3', type: 'return', strength: 0.6 },
+    { from: 'chk', to: 's5', strength: 0.9 }, { from: 's5', to: 'ans', strength: 0.95 }]
+};
+
+/* ---- colour handling ---- */
+const _xf = {};
+function hex2rgb(h) { h = h.replace('#', ''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function srgb(l) { l = Math.max(0, Math.min(1, l)); return 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055); }
+function xf(hex, mode) {
+  const k = hex + '|' + mode;
+  if (_xf[k]) return _xf[k];
+  const rgb = hex2rgb(hex); let out;
+  if (mode === 'normal') out = rgb;
+  else if (mode === 'gray') { const v = Math.round(srgb(0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]))); out = [v, v, v]; }
+  else { const M = CVD[mode], l = rgb.map(lin); out = M.map(r => Math.round(srgb(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]))); }
+  return (_xf[k] = out);
+}
+const _spr = {};
+function sprite(rgb, mk) {
+  const k = rgb.join(',');
+  if (_spr[k]) return _spr[k];
+  const S = 64, c = mk(S, S), g = c.getContext('2d');
+  const mix = t => rgb.map(v => Math.round(v + (255 - v) * t)).join(','), base = rgb.join(',');
+  const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(' + mix(0.75) + ',1)'); gr.addColorStop(0.18, 'rgba(' + mix(0.35) + ',1)'); gr.addColorStop(0.28, 'rgba(' + base + ',0.95)');
+  gr.addColorStop(0.34, 'rgba(' + base + ',0.40)'); gr.addColorStop(0.55, 'rgba(' + base + ',0.08)'); gr.addColorStop(0.85, 'rgba(' + base + ',0.015)'); gr.addColorStop(1, 'rgba(' + base + ',0)');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  return (_spr[k] = c);
+}
+
+/* ---- rendering ---- */
+const EDGE = { bright: { w: 1.8, a: 0.95 }, normal: { w: 1.0, a: 0.62 }, faint: { w: 0.65, a: 0.30 }, whisper: { w: 0.5, a: 0.09 }, ghost: { w: 1.0, a: 0.34 } };
+function projector(W, H, view, R) {
+  const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  const D = 6.5, f = 2.35 * Math.min(W, H) * view.zoom / R;
+  return function (p) {
+    const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, s = f / (D + z);
+    return [W / 2 + x * s, H / 2 - y * s, z, s];
+  };
+}
+function fadeZ(z, R) { const t = Math.max(0, Math.min(1, (z + R) / (2 * R))); return 0.6 + 0.4 * (1 - t); }
+function cubeSegs(c, h) {
+  const v = [];
+  for (let i = 0; i < 8; i++) v.push([c[0] + (i & 1 ? h : -h), c[1] + (i & 2 ? h : -h), c[2] + (i & 4 ? h : -h)]);
+  const s = [];
+  for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b)) s.push([v[i], v[i | b]]);
+  return s;
+}
+function octaSegs(c, h) {
+  const v = [[h, 0, 0], [-h, 0, 0], [0, h, 0], [0, -h, 0], [0, 0, h], [0, 0, -h]].map(o => V.add(c, o)), s = [];
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) if (j !== (i ^ 1)) s.push([v[i], v[j]]);
+  return s;
+}
+function draw(ctx, W, H, scene, view, opt, mk) {
+  const sc = Math.min(W, H) / 700, mode = opt.mode, R = scene.R;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#0A0E1A'; ctx.fillRect(0, 0, W, H);
+  const P = projector(W, H, view, R), base = xf(HUES[opt.hue], mode), s0 = P([0, 0, 0])[3];
+  const col = c => c ? xf(c, mode) : base;
+  const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (scene.grid) {
+    const g = scene.grid;
+    ctx.strokeStyle = rgba(base, 0.10); ctx.lineWidth = Math.max(0.5, 0.7 * sc); ctx.beginPath();
+    for (let i = 0; i <= g.n; i++) {
+      const t = -g.half + 2 * g.half * i / g.n;
+      let a = P([t, g.y, -g.half]), b = P([t, g.y, g.half]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+      a = P([-g.half, g.y, t]); b = P([g.half, g.y, t]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    }
+    ctx.stroke();
+  }
+  if (scene.planes.length) {
+    scene.planes.map(pl => ({ pl: pl, z: P(pl.c)[2] })).sort((a, b) => b.z - a.z).forEach(o => {
+      const h = o.pl.h, c = o.pl.c;
+      const q = [[c[0] - h, c[1], c[2] - h], [c[0] + h, c[1], c[2] - h], [c[0] + h, c[1], c[2] + h], [c[0] - h, c[1], c[2] + h]].map(P);
+      ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (let k = 1; k < 4; k++) ctx.lineTo(q[k][0], q[k][1]); ctx.closePath();
+      ctx.fillStyle = rgba(base, 0.07); ctx.fill(); ctx.strokeStyle = rgba(base, 0.5); ctx.lineWidth = 1.2 * sc; ctx.stroke();
+      ctx.strokeStyle = rgba(base, 0.13); ctx.lineWidth = 0.7 * sc; ctx.beginPath();
+      const L2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      for (let k = 1; k < 4; k++) {
+        const t = k / 4, a = L2(q[0], q[1], t), b = L2(q[3], q[2], t), c2 = L2(q[0], q[3], t), d = L2(q[1], q[2], t);
+        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.moveTo(c2[0], c2[1]); ctx.lineTo(d[0], d[1]);
+      }
+      ctx.stroke();
+    });
+  }
+  const pr = scene.nodes.map(n => P(n.p)), dense = scene.nodes.length > 500 ? 0.62 : scene.nodes.length > 250 ? 0.65 : 1;
+  ctx.globalCompositeOperation = 'lighter';
+  scene.edges.forEach(e => {
+    const A = scene.nodes[e.a], B = scene.nodes[e.b], ghost = e.cls === 'ghost';
+    if (ghost && !opt.ghosts) return;
+    const cfg = EDGE[opt.enc ? e.cls : 'normal'], c = col(e.tint || A.tint || B.tint), pa = pr[e.a], pb = pr[e.b];
+    const fade = fadeZ((pa[2] + pb[2]) / 2, R), sAvg = (pa[3] + pb[3]) / 2;
+    ctx.lineWidth = Math.max(0.5, cfg.w * (e.w || 1) * sc * (0.8 + 0.4 * Math.min(1.5, sAvg / s0)));
+    let pts;
+    if (e.arc) { pts = []; for (let k = 0; k <= 16; k++) pts.push(P(bez(A.p, e.arc.c1, e.arc.c2, B.p, k / 16))); } else pts = [pa, pb];
+    if (ghost && opt.enc) {
+      const g = ctx.createLinearGradient(pa[0], pa[1], pb[0], pb[1]);
+      g.addColorStop(0, rgba(c, cfg.a * fade)); g.addColorStop(1, rgba(c, 0)); ctx.strokeStyle = g;
+    } else ctx.strokeStyle = rgba(c, cfg.a * fade);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]); ctx.stroke();
+  });
+  scene.nodes.forEach((n, i) => {
+    if (n.kind !== 'probe') return;
+    ctx.strokeStyle = rgba(col(n.tint), 0.9 * fadeZ(pr[i][2], R)); ctx.lineWidth = 1.1 * sc; ctx.beginPath();
+    (n.shape === 'octa' ? octaSegs(n.p, 0.15) : cubeSegs(n.p, 0.12)).forEach(sg => { const a = P(sg[0]), b = P(sg[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); });
+    ctx.stroke();
+  });
+  scene.nodes.map((n, i) => i).sort((i, j) => pr[j][2] - pr[i][2]).forEach(i => {
+    const n = scene.nodes[i];
+    if (n.kind === 'ghost' && !opt.ghosts) return;
+    const conf = opt.enc ? n.conf : 0.6;
+    let rw = n.kind === 'ghost' ? 0.016 + 0.018 * conf : n.kind === 'probe' ? 0.022 : 0.02 + 0.045 * conf;
+    if (!opt.enc && n.kind !== 'probe') rw = 0.04;
+    rw *= (n.size || 1) * (n.kind === 'apex' ? 1.9 : 1);
+    const rpx = Math.max(0.8, rw * pr[i][3]);
+    let a = opt.enc ? (n.kind === 'ghost' ? 0.2 + 0.4 * conf : 0.3 + 0.7 * conf) : 0.85;
+    a = Math.min(1, a * Math.max(fadeZ(pr[i][2], R), n.kind === 'apex' ? 0.97 : 0) * dense);
+    const d = rpx * 2 / 0.3;
+    ctx.globalAlpha = a;
+    ctx.drawImage(sprite(col(n.tint), mk), pr[i][0] - d / 2, pr[i][1] - d / 2, d, d);
+  });
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+/*CORE-END*/
+
+(function () {
+  const $ = id => document.getElementById(id);
+  const canvas = $('stage'), ctx = canvas.getContext('2d');
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const st = { arch: 0, seed: SEEDS[0], mode: 'normal', enc: true, ghosts: true, auto: !reduce, yaw: 0.6, pitch: 0.28, zoom: 1, hue: 0, scene: null, custom: false, dirty: true, last: 0 };
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  let W = 2, H = 2;
+  const clampZoom = z => Math.max(0.5, Math.min(3.2, z));
+
+  function resize() {
+    const r = canvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(2, Math.round(r.width * dpr)); H = Math.max(2, Math.round(r.height * dpr));
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    st.dirty = true;
+  }
+  function describe() {
+    const s = st.scene, txt = (s.name ? s.name + '. ' : '') + s.nodes.length + ' nodes, ' + s.edges.length + ' edges. ' + (s.desc || '');
+    $('cap').textContent = txt;
+    canvas.setAttribute('aria-label', 'Interactive 3D constellation. ' + txt);
+  }
+  function pressed() { document.querySelectorAll('#archs button').forEach((b, k) => b.setAttribute('aria-pressed', String(!st.custom && k === st.arch))); }
+  function selectArch(i, seed) {
+    st.arch = i; st.hue = i; st.custom = false; st.seed = seed || SEEDS[i]; $('seed').value = st.seed;
+    st.scene = buildArchetype(i, st.seed); st.yaw = st.scene.view.yaw; st.pitch = st.scene.view.pitch; st.zoom = 1; pressed(); describe(); st.dirty = true;
+  }
+  function msg(t, err) { const m = $('msg'); m.textContent = t; m.className = err ? 'err' : ''; }
+
+  const archs = $('archs');
+  NAMES.forEach((nm, i) => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.innerHTML = '<span class="dot" style="background:' + HUES[i] + '"></span>' + (i + 1) + ' ' + nm;
+    b.addEventListener('click', () => selectArch(i));
+    archs.appendChild(b);
+  });
+  HUES.forEach((h, i) => { const o = document.createElement('option'); o.value = i; o.textContent = (i + 1) + ' ' + HUE_NAMES[i]; $('hue').appendChild(o); });
+
+  $('seed').addEventListener('change', () => { const v = Math.max(1, Math.min(999999, parseInt($('seed').value, 10) || 1)); if (st.custom) return; selectArch(st.arch, v); });
+  $('rand').addEventListener('click', () => { if (st.custom) st.custom = false; selectArch(st.arch, 1 + Math.floor(Math.random() * 999999)); });
+  $('mode').addEventListener('change', () => { st.mode = $('mode').value; st.dirty = true; });
+  $('auto').checked = st.auto;
+  $('auto').addEventListener('change', () => { st.auto = $('auto').checked; st.last = 0; });
+  $('enc').addEventListener('change', () => { st.enc = $('enc').checked; st.dirty = true; });
+  $('ghosts').addEventListener('change', () => { st.ghosts = $('ghosts').checked; st.dirty = true; });
+  $('zin').addEventListener('click', () => { st.zoom = clampZoom(st.zoom * 1.2); st.dirty = true; });
+  $('zout').addEventListener('click', () => { st.zoom = clampZoom(st.zoom / 1.2); st.dirty = true; });
+  function resetView() { const v = st.scene.view || { yaw: 0.6, pitch: 0.28 }; st.yaw = v.yaw; st.pitch = v.pitch; st.zoom = 1; st.dirty = true; }
+  $('reset').addEventListener('click', resetView);
+  $('png').addEventListener('click', () => {
+    draw(ctx, W, H, st.scene, { yaw: st.yaw, pitch: st.pitch, zoom: st.zoom }, { mode: st.mode, enc: st.enc, ghosts: st.ghosts, hue: st.hue }, mk);
+    canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'reasoning-constellation.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
+  });
+  function renderCustom() {
+    try {
+      const text = $('json').value, s = traceScene(text, hashSeed(text));
+      st.hue = parseInt($('hue').value, 10) || 0; st.custom = true; st.scene = s; pressed(); describe(); st.dirty = true;
+      msg('Rendered ' + s.nodes.length + ' nodes and ' + s.edges.length + ' edges.', false);
+    } catch (err) { msg(err.message, true); }
+  }
+  $('example').addEventListener('click', () => { $('json').value = JSON.stringify(EXAMPLE, null, 2); renderCustom(); });
+  $('render').addEventListener('click', renderCustom);
+  $('export').addEventListener('click', () => { $('json').value = fmtTrace(exportTrace(st.scene)); msg('Exported the current constellation (' + st.scene.nodes.length + ' nodes). Edit and press Render to reuse it.', false); });
+
+  const ptrs = new Map(); let pinch0 = 0, zoom0 = 1;
+  canvas.addEventListener('pointerdown', e => {
+    canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2) { const v = [...ptrs.values()]; pinch0 = Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y); zoom0 = st.zoom; }
+    canvas.style.cursor = 'grabbing';
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    const p = ptrs.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 1) { st.yaw += dx * 0.008; st.pitch = Math.max(-1.45, Math.min(1.45, st.pitch + dy * 0.008)); st.dirty = true; }
+    else if (ptrs.size === 2 && pinch0 > 0) { const v = [...ptrs.values()]; st.zoom = clampZoom(zoom0 * Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y) / pinch0); st.dirty = true; }
+  });
+  const up = e => { ptrs.delete(e.pointerId); if (!ptrs.size) canvas.style.cursor = 'grab'; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); st.zoom = clampZoom(st.zoom * Math.exp(-e.deltaY * 0.0012)); st.dirty = true; }, { passive: false });
+  canvas.addEventListener('keydown', e => {
+    const k = e.key; let used = true;
+    if (k === 'ArrowLeft') st.yaw -= 0.1; else if (k === 'ArrowRight') st.yaw += 0.1;
+    else if (k === 'ArrowUp') st.pitch = Math.max(-1.45, st.pitch - 0.1); else if (k === 'ArrowDown') st.pitch = Math.min(1.45, st.pitch + 0.1);
+    else if (k === '+' || k === '=') st.zoom = clampZoom(st.zoom * 1.1); else if (k === '-' || k === '_') st.zoom = clampZoom(st.zoom / 1.1);
+    else if (k >= '1' && k <= '8') selectArch(parseInt(k, 10) - 1);
+    else if (k === ' ') { st.auto = !st.auto; $('auto').checked = st.auto; st.last = 0; }
+    else if (k === 'r' || k === 'R') resetView(); else used = false;
+    if (used) { e.preventDefault(); st.dirty = true; }
+  });
+  window.addEventListener('resize', resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
+
+  function frame(t) {
+    if (st.auto && !document.hidden) { const dt = st.last ? (t - st.last) / 1000 : 0; st.yaw += 0.35 * Math.min(dt, 0.1); st.dirty = true; }
+    st.last = t;
+    if (st.dirty) { st.dirty = false; draw(ctx, W, H, st.scene, { yaw: st.yaw, pitch: st.pitch, zoom: st.zoom }, { mode: st.mode, enc: st.enc, ghosts: st.ghosts, hue: st.hue }, mk); }
+    requestAnimationFrame(frame);
+  }
+  selectArch(0); resize(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
